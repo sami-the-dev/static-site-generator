@@ -1,6 +1,7 @@
 from textnode import TextNode, TextType, markdown_to_html_node, extract_title
 import os
 import shutil
+import sys
 
 
 def copy_static_to_public(src_dir="static", dest_dir="public"):
@@ -35,7 +36,7 @@ def _copy_directory_contents(src, dest):
             _copy_directory_contents(src_path, dest_path)
 
 
-def generate_page(from_path, template_path, dest_path):
+def generate_page(from_path, template_path, dest_path, basepath="/"):
     """
     Generates an HTML page from a markdown file using a template.
     
@@ -64,6 +65,21 @@ def generate_page(from_path, template_path, dest_path):
     # Replace placeholders in template
     final_html = template_content.replace("{{ Title }}", title)
     final_html = final_html.replace("{{ Content }}", html_content)
+
+    # Normalize basepath: ensure it starts and ends with '/'
+    if not basepath:
+        basepath = "/"
+    if not basepath.startswith("/"):
+        basepath = "/" + basepath
+    if not basepath.endswith("/"):
+        basepath = basepath + "/"
+
+    # Replace absolute-rooted href/src with basepath-prefixed versions
+    # e.g. href="/foo -> href="/basepath/foo
+    final_html = final_html.replace('href="/', f'href="{basepath}')
+    final_html = final_html.replace("href='/", f"href='{basepath}")
+    final_html = final_html.replace('src="/', f'src="{basepath}')
+    final_html = final_html.replace("src='/", f"src='{basepath}")
     
     # Create destination directory if it doesn't exist
     dest_dir = os.path.dirname(dest_path)
@@ -75,16 +91,17 @@ def generate_page(from_path, template_path, dest_path):
         f.write(final_html)
 
 
-def generate_pages_recursive(dir_path_content, template_path, dest_dir_path):
+def generate_pages_recursive(dir_path_content, template_path, dest_dir_path, basepath="/"):
     """
     Walks the content directory and generates an HTML page for every markdown file found.
 
     Args:
         dir_path_content: Path to the content directory to crawl (e.g. 'content')
         template_path: Path to the template HTML file
-        dest_dir_path: Destination base directory to write generated pages (e.g. 'public')
+        dest_dir_path: Destination base directory to write generated pages (e.g. 'public' or 'docs')
+        basepath: The base URL path to prefix absolute links/src (should start and end with '/')
     """
-    print(f"Generating pages recursively from {dir_path_content} -> {dest_dir_path} using {template_path}")
+    print(f"Generating pages recursively from {dir_path_content} -> {dest_dir_path} using {template_path} (basepath={basepath})")
 
     if not os.path.exists(dir_path_content):
         print(f"Content directory does not exist: {dir_path_content}")
@@ -106,18 +123,30 @@ def generate_pages_recursive(dir_path_content, template_path, dest_dir_path):
             if dest_parent and not os.path.exists(dest_parent):
                 os.makedirs(dest_parent, exist_ok=True)
 
-            generate_page(from_path, template_path, dest_path)
+            generate_page(from_path, template_path, dest_path, basepath)
+
+
+    # (old duplicate removed)
 
 
 def main():
-    # Delete anything in the public directory and copy static files
-    copy_static_to_public()
-    
+    # Read basepath from CLI (first argument). Default to '/'
+    basepath = "/"
+    if len(sys.argv) > 1:
+        basepath = sys.argv[1]
+
+    # Destination directory for generated site (for GitHub Pages use 'docs')
+    dest_dir = "docs"
+
+    # Delete anything in the destination directory and copy static files
+    copy_static_to_public(src_dir="static", dest_dir=dest_dir)
+
     # Generate pages for every markdown file found in content/ using template.html
     generate_pages_recursive(
         "content",
         "template.html",
-        "public"
+        dest_dir,
+        basepath,
     )
 
 
